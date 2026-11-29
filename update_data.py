@@ -33,7 +33,6 @@ USER_AGENT = (
     "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 )
 CHART_URL = "https://query2.finance.yahoo.com/v8/finance/chart/{symbol}?range=1mo&interval=1d"
-OUNCE_TO_GRAM = 31.1034768
 REQUEST_GAP_SECONDS = 2
 RATE_LIMIT_WAIT_SECONDS = 120
 APP_DATA_RE = re.compile(
@@ -51,17 +50,25 @@ INDICES = [
     ("London (FTSE)", "^FTSE"),
 ]
 
-# Gold/silver are quoted as USD/troy-oz futures and converted to INR/gram
-# using the USD/INR rate, so they're comparable to the other India series.
-GOLD_SYMBOL = "GC=F"
-SILVER_SYMBOL = "SI=F"
+# Futures, shown in the USD units they're quoted in.
+COMMODITIES = [
+    ("Gold (USD/oz)", "GC=F"),
+    ("Silver (USD/oz)", "SI=F"),
+    ("Brent Crude (USD/barrel)", "BZ=F"),
+    ("Copper (USD/lb)", "HG=F"),
+    ("Aluminium (USD/tonne)", "ALI=F"),
+]
 USDINR_SYMBOL = "INR=X"
 
 STOCK_GROUPS = [
-    ("Banking & Finance", ["HDFCBANK", "ICICIBANK", "IDFCFIRSTB", "JIOFIN"], ".NS"),
-    ("Infra & Energy", ["LT", "RELIANCE"], ".NS"),
-    ("Consumer & Retail", ["TITAN", "DMART"], ".NS"),
-    ("Aviation", ["INDIGO"], ".NS"),
+    ("Banking & Finance", ["HDFCBANK", "ICICIBANK", "IDFCFIRSTB", "JIOFIN", "BAJAJHLDNG"], ".NS"),
+    ("Infra", ["LT", "ADANIPORTS", "ULTRACEMCO"], ".NS"),
+    ("Oil & Gas", ["RELIANCE", "ONGC", "IOC"], ".NS"),
+    ("Power", ["ADANIPOWER", "TATAPOWER", "ADANIGREEN"], ".NS"),
+    ("Consumer & Retail", ["TITAN", "DMART", "TRENT", "ETERNAL"], ".NS"),
+    ("FMCG", ["HINDUNILVR", "MARICO", "ITC"], ".NS"),
+    ("Manufacturing & Materials", ["WELSPUNLIV", "DEEPAKNTR", "PRINCEPIPE", "DIXON"], ".NS"),
+    ("Aviation & Aerospace", ["INDIGO", "HAL", "ADANIENT"], ".NS"),
     ("US Stocks", ["WMT", "NVDA", "GOOGL", "AAPL", "MSFT"], ""),
 ]
 
@@ -111,40 +118,10 @@ def series(payload):
     return dates, values
 
 
-def align(dates, ref_dates, ref_values):
-    """Forward-fill ref_values onto dates (used to line FX rate up with gold/silver dates)."""
-    ref_map = dict(zip(ref_dates, ref_values))
-    out = []
-    last = ref_values[0] if ref_values else None
-    for d in dates:
-        if d in ref_map:
-            last = ref_map[d]
-        out.append(last)
-    return out
-
-
 def fetch_series_entry(label, symbol, link=None):
     payload = fetch_chart(symbol)
     dates, values = series(payload)
     return {"label": label, "dates": dates, "values": values, "link": link or yahoo_quote_link(symbol)}
-
-
-@functools.lru_cache(maxsize=1)
-def fetch_usdinr():
-    return series(fetch_chart(USDINR_SYMBOL))
-
-
-def fetch_commodity_entry(label, symbol):
-    dates, usd_oz = series(fetch_chart(symbol))
-    fx_dates, fx_values = fetch_usdinr()
-    fx = align(dates, fx_dates, fx_values)
-    inr_gram = [round(v * r / OUNCE_TO_GRAM, 2) for v, r in zip(usd_oz, fx)]
-    return {"label": label, "dates": dates, "values": inr_gram, "link": yahoo_quote_link(symbol)}
-
-
-def fetch_currency_entry(label):
-    dates, values = fetch_usdinr()
-    return {"label": label, "dates": dates, "values": values, "link": yahoo_quote_link(USDINR_SYMBOL)}
 
 
 def build_dataset(previous, only=None):
@@ -182,13 +159,12 @@ def build_dataset(previous, only=None):
         (label, functools.partial(fetch_series_entry, label, symbol)) for label, symbol in INDICES
     )
 
-    print("Fetching gold/silver/FX...", file=sys.stderr)
+    print("Fetching commodities/FX...", file=sys.stderr)
     commodities = collect(
-        (label, functools.partial(fetch_commodity_entry, label, symbol))
-        for label, symbol in [("Gold (INR/gram)", GOLD_SYMBOL), ("Silver (INR/gram)", SILVER_SYMBOL)]
+        (label, functools.partial(fetch_series_entry, label, symbol)) for label, symbol in COMMODITIES
     )
 
-    currency = collect([("USD/INR", functools.partial(fetch_currency_entry, "USD/INR"))])
+    currency = collect([("Rupee", functools.partial(fetch_series_entry, "Rupee", USDINR_SYMBOL))])
 
     print("Fetching stocks by group...", file=sys.stderr)
     stocks = {}
