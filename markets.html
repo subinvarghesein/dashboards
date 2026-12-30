@@ -225,6 +225,13 @@
     // as later ones are added (and on window resize), so refit whenever the box changes.
     new ResizeObserver(function () { chart.timeScale().fitContent(); }).observe(chartEl);
 
+    // Fade every line except the given one, keeping its hue; null restores all.
+    function highlight(active) {
+      seriesObjs.forEach(function (s) {
+        s.line.applyOptions({ color: active && s !== active ? s.color + '33' : s.color });
+      });
+    }
+
     legendEl.innerHTML = '';
     seriesObjs.forEach(function (s) {
       var a = document.createElement('a');
@@ -235,6 +242,8 @@
       a.innerHTML = '<span class="dot" style="background:' + s.color + '"></span>' +
         '<span class="name">' + s.def.label + (absolute ? ' ' + formatReal(s.lastReal) : '') + '</span>' +
         '<span class="' + pctClass + '">' + pctSign + s.lastPct.toFixed(1) + '%</span>';
+      a.addEventListener('mouseenter', function () { highlight(s); });
+      a.addEventListener('mouseleave', function () { highlight(null); });
       legendEl.appendChild(a);
     });
 
